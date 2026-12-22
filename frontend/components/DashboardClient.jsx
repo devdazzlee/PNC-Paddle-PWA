@@ -721,17 +721,81 @@ function TeamSteps({ status }) {
   );
 }
 
+// Same rules as the server (backend/src/uploads.js), checked here so a wrong file fails at once.
+const SHOT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const SHOT_MAX = 5 * 1024 * 1024;
+
+function fileSize(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function PaymentBox({ team, onUpdated }) {
   const fee = getEvent(team.eventSlug)?.fee || 0;
+  const inputId = `shot-${team.id}`;
+  const inputRef = useRef(null);
   const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState('');
+  const [dragging, setDragging] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (!file) {
+      setPreview('');
+      return undefined;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  function choose(next) {
+    if (!next) return;
+    if (!SHOT_TYPES.includes(next.type)) {
+      setError('Choose an image: JPG, PNG or WEBP.');
+      return;
+    }
+    if (next.size > SHOT_MAX) {
+      setError(`This image is ${fileSize(next.size)}. Choose one under 5 MB.`);
+      return;
+    }
+    setError('');
+    setFile(next);
+  }
+
+  function clear() {
+    setFile(null);
+    setError('');
+    if (inputRef.current) inputRef.current.value = '';
+  }
+
+  const dragProps = busy ? {} : {
+    onDragEnter: (e) => { e.preventDefault(); setDragging(true); },
+    onDragOver: (e) => { e.preventDefault(); setDragging(true); },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); },
+    onDrop: (e) => {
+      e.preventDefault();
+      setDragging(false);
+      choose(e.dataTransfer.files?.[0]);
+    },
+  };
+
+  // A screenshot copied to the clipboard can be pasted straight into the form.
+  function onPaste(e) {
+    if (busy) return;
+    const image = [...(e.clipboardData?.files || [])].find((item) => item.type.startsWith('image/'));
+    if (!image) return;
+    e.preventDefault();
+    choose(image);
+  }
+
   async function submit(e) {
     e.preventDefault();
     if (!file) {
-      setError('Choose a payment screenshot.');
+      setError('Choose your payment screenshot first.');
+      inputRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -743,26 +807,28 @@ function PaymentBox({ team, onUpdated }) {
       const response = await fetch(`/api/me/teams/${team.id}/payment`, { method: 'POST', body });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        setError(data.error || 'Upload failed.');
+        setError(data.error || 'Upload failed. Please try again.');
         return;
       }
       onUpdated(data.team);
     } catch {
-      setError('Upload failed.');
+      setError("We can't reach the server right now. Please try again in a minute.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form className="dash-pay" onSubmit={submit}>
-      <p className="rk">{team.status === 'rejected' ? 'Upload the payment again' : 'Payment'}</p>
-      {fee ? (
-        <p className="dash-pay-amount">
-          <b>{money(fee * 2)}</b>
-          <span>{money(fee)} × 2 players</span>
-        </p>
-      ) : null}
+    <form className="dash-pay" onSubmit={submit} onPaste={onPaste} noValidate>
+      <div className="dash-pay-head">
+        <p className="rk">{team.status === 'rejected' ? 'Upload the payment again' : 'Payment'}</p>
+        {fee ? (
+          <p className="dash-pay-amount">
+            <b>{money(fee * 2)}</b>
+            <span>{money(fee)} × 2 players</span>
+          </p>
+        ) : null}
+      </div>
       {SITE.payment ? (
         <dl className="dash-pay-to">
           {SITE.payment.bank ? <div><dt>Bank</dt><dd>{SITE.payment.bank}</dd></div> : null}
@@ -770,15 +836,79 @@ function PaymentBox({ team, onUpdated }) {
           {SITE.payment.account ? <div><dt>Account / IBAN</dt><dd>{SITE.payment.account}</dd></div> : null}
         </dl>
       ) : null}
-      <p>Pay the entry fee for both players, then upload the screenshot. The club checks it and approves your team. You&apos;ll both get a notification.</p>
-      <label htmlFor={`shot-${team.id}`}>Payment screenshot</label>
-      <input id={`shot-${team.id}`} type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-      <label htmlFor={`note-${team.id}`}>Note (optional)</label>
-      <input id={`note-${team.id}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Transaction ID / account name" />
-      <button className="btn on" type="submit" disabled={busy}>
-        {busy ? <LoaderInline label="Uploading" /> : 'Submit payment'}
-      </button>
-      {error ? <p className="err">{error}</p> : null}
+
+      <div className="dash-pay-field">
+        <span className="dash-pay-label" id={`${inputId}-label`}>Payment screenshot</span>
+        <div className="dash-pay-upload" {...dragProps}>
+          <input
+            ref={inputRef}
+            id={inputId}
+            className="sr-only dash-file-input"
+            type="file"
+            accept={SHOT_TYPES.join(',')}
+            disabled={busy}
+            aria-labelledby={`${inputId}-label`}
+            aria-describedby={`${inputId}-hint`}
+            aria-invalid={error && !file ? 'true' : 'false'}
+            onChange={(e) => {
+              choose(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          {file ? (
+            <div className={`dash-file${dragging ? ' is-drag' : ''}`}>
+              {preview ? <img src={preview} alt="Your payment screenshot" /> : <span className="dash-file-thumb"><Icon name="image" /></span>}
+              <div className="dash-file-info">
+                <strong title={file.name}>{file.name}</strong>
+                <span><Icon name="check" />{fileSize(file.size)} · Ready to send</span>
+              </div>
+              <div className="dash-file-actions">
+                <button type="button" className="btn o" disabled={busy} onClick={() => inputRef.current?.click()}>Change</button>
+                <button type="button" className="dash-icon-btn" disabled={busy} onClick={clear} aria-label="Remove screenshot">
+                  <Icon name="close" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <label
+              htmlFor={inputId}
+              className={`dash-drop${dragging ? ' is-drag' : ''}${error ? ' is-invalid' : ''}`}
+            >
+              <span className="dash-drop-icon" aria-hidden="true"><Icon name="upload" /></span>
+              <span className="dash-drop-copy">
+                <strong>Upload your payment screenshot</strong>
+                <span id={`${inputId}-hint`}>
+                  <span className="dash-drop-drag">Drag it here, or click Choose image. </span>
+                  JPG, PNG or WEBP, up to 5 MB.
+                </span>
+              </span>
+              <span className="btn o dash-drop-btn" aria-hidden="true">Choose image</span>
+            </label>
+          )}
+        </div>
+        {error ? <p className="err dash-pay-err" role="alert">{error}</p> : null}
+      </div>
+
+      <div className="dash-pay-field">
+        <label htmlFor={`note-${team.id}`}>
+          Transaction ID <small>(optional)</small>
+        </label>
+        <input
+          id={`note-${team.id}`}
+          value={note}
+          maxLength={200}
+          disabled={busy}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="e.g. TID 0123456789"
+        />
+      </div>
+
+      <div className="dash-pay-foot">
+        <button className="btn on" type="submit" disabled={busy} aria-busy={busy}>
+          {busy ? <LoaderInline label="Uploading" /> : <><Icon name="send" /> Submit payment</>}
+        </button>
+        <p>The club checks it and approves your team. You&apos;ll both get a notification.</p>
+      </div>
     </form>
   );
 }

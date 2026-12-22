@@ -127,6 +127,21 @@ export default function Icon({ name }) {
           <path d="M20 20l-3.5-3.5" />
         </svg>
       );
+    case 'upload':
+      return (
+        <svg {...common}>
+          <path d="M12 15V4M7.5 8.5L12 4l4.5 4.5" />
+          <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+        </svg>
+      );
+    case 'image':
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+          <circle cx="9" cy="10" r="1.6" />
+          <path d="M20.5 16l-4.8-4.8L7 19.5" />
+        </svg>
+      );
     case 'logout':
       return (
         <svg {...common}>
