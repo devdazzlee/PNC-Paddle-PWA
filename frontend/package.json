@@ -1,0 +1,19 @@
+{
+  "name": "pnc-padel",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@radix-ui/react-select": "^2.5.1",
+    "formik": "^2.4.9",
+    "next": "^15.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "0.128.0",
+    "zod": "^4.6.7"
+  }
+}

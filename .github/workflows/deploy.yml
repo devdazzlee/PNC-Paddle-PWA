@@ -19,9 +19,10 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install and build
+        working-directory: frontend
         env:
           NEXT_PUBLIC_SITE_URL: https://pnc.acestudiosus.com
           NEXT_PUBLIC_SITE_ENV: production
@@ -49,7 +50,7 @@ jobs:
             --exclude .env.local \
             --exclude .env.production \
             -e "ssh -o StrictHostKeyChecking=yes" \
-            ./ "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/var/www/pnc-padel/"
+            ./frontend/ "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/var/www/pnc-padel/"
           ssh -o StrictHostKeyChecking=yes \
             "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
             'set -e
