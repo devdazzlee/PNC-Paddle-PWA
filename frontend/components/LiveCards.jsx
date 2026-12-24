@@ -2,8 +2,8 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { PT, point, useMatches } from '@/lib/matches';
+import { SAMPLE_EVENT } from '@/lib/matchData';
 import { shortNames, fmtDay, fmtTime } from '@/lib/format';
-import { EVENTS } from '@/lib/data';
 import { useRef } from 'react';
 
 function Cell({ v, className = '' }) {
@@ -15,13 +15,12 @@ function Cell({ v, className = '' }) {
 const STATUS = { live: 'Live', scheduled: 'Scheduled', final: 'Final' };
 
 function MatchCard({ m }) {
-  const ev = EVENTS.find((e) => e.slug === m.event);
   return (
     <article className="mt">
       <div className="mh"><span>Court {m.court}</span><span className={'st ' + m.status}>{STATUS[m.status]}</span></div>
       <h3 className="mn"><Link href={`/matches/${m.id}`}>{m.n[0]} vs {m.n[1]}</Link></h3>
       {m.status === 'scheduled' ? (
-        <p className="when"><time dateTime={m.start}>{fmtDay(m.start)}, {fmtTime(m.start)}</time> | {ev.name}</p>
+        <p className="when"><time dateTime={m.start}>{fmtDay(m.start)}, {fmtTime(m.start)}</time> | {SAMPLE_EVENT.name}</p>
       ) : (
         <>
           <div className="tm hd"><span /><span>Set</span><span>Gm</span><span>Pt</span></div>

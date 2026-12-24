@@ -1,16 +1,20 @@
 import { abs } from '@/lib/site';
-import { EVENTS, TOURNAMENTS, HIGHLIGHTS, tournamentPath } from '@/lib/data';
+import { TOURNAMENTS, HIGHLIGHTS, tournamentPath } from '@/lib/data';
 import { getMatches } from '@/lib/matchData';
+import { getEvents } from '@/lib/events';
 
-// Regenerated on every build and revalidation. Replace lastModified with the updated_at field from your database.
-export default function sitemap() {
+// Built per request so tournaments the admin publishes are listed straight away.
+export const dynamic = 'force-dynamic';
+
+export default async function sitemap() {
   const now = new Date();
+  const events = await getEvents();
   const u = (p, d = now) => ({ url: abs(p), lastModified: d });
-  const latest = (items, f) => new Date(Math.max(...items.map((i) => new Date(f(i)))));
+  const latest = (items, f) => (items.length ? new Date(Math.max(...items.map((i) => new Date(f(i))))) : now);
   return [
-    u('/'), u('/live'), u('/events', latest(EVENTS, (e) => e.start)), u('/tournaments', latest(TOURNAMENTS, (t) => t.end)),
+    u('/'), u('/live'), u('/events', latest(events, (e) => e.updatedAt || e.start)), u('/tournaments', latest(TOURNAMENTS, (t) => t.end)),
     u('/highlights', latest(HIGHLIGHTS, (v) => v.date)), u('/winners', latest(TOURNAMENTS, (t) => t.end)), u('/about'), u('/privacy'),
-    ...EVENTS.map((e) => u(`/events/${e.slug}`, new Date(e.start))),
+    ...events.map((e) => u(`/events/${e.slug}`, new Date(e.updatedAt || e.start))),
     ...TOURNAMENTS.map((t) => u(tournamentPath(t), new Date(t.end))),
     ...getMatches().map((m) => u(`/matches/${m.id}`, new Date(m.start))),
   ];

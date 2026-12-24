@@ -1,19 +1,5 @@
-// Content source. Replace with your database or CMS. Items with sample: true are placeholders.
-export const EVENTS = [
-  {
-    slug: 'ramzan-league-2027',
-    name: 'PNC Padel Ramzan League',
-    start: '2027-02-10T22:00:00+05:00',
-    end: '2027-02-15T23:59:00+05:00',
-    venue: 'Maidan KMC',
-    fee: 2500,
-    prize: null, // set a number (PKR) when confirmed
-    deadline: '2027-01-20T23:59:00+05:00',
-    status: 'EventScheduled',
-    summary: 'A night tournament played during Ramzan, with players grouped by level.',
-  },
-];
-
+// Content source for past results and highlights. Items with sample: true are placeholders.
+// Upcoming tournaments are not here: the admin creates them in the admin portal (see lib/events.js).
 const T = (slug, year, name, d, c, e, w, r, s) => ({ slug, year, name, start: d, end: d, category: c, teams: e, winner: w, runnerUp: r, score: s, sample: true });
 export const TOURNAMENTS = [
   T('autumn-club-open', 2026, 'Autumn Club Open', '2026-11-14', 'Open Doubles', 32, 'A. Khan / S. Ali', 'R. Shah / M. Raza', '6-4, 6-3'),
@@ -30,8 +16,6 @@ export const HIGHLIGHTS = [
   { slug: 'spring-classic-final-point', title: 'Spring Classic: match point', desc: 'The final point of the Spring Classic, played out in four wall bounces.', date: '2026-04-18', tournament: 'spring-classic', embedUrl: null, src: '/media/spring-classic-final-point.mp4', poster: '/media/spring-classic-final-point.jpg', sample: true },
 ];
 
-export const nextEvent = () => EVENTS[0];
-export const getEvent = (slug) => EVENTS.find((e) => e.slug === slug);
 export const getTournament = (year, slug) => TOURNAMENTS.find((t) => String(t.year) === String(year) && t.slug === slug);
 export const tournamentPath = (t) => `/tournaments/${t.year}/${t.slug}`;
 export const fullName = (n) => (n.startsWith('PNC Padel') ? n : `PNC Padel ${n}`);

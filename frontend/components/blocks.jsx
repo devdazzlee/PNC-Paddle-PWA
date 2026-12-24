@@ -1,21 +1,29 @@
 import Link from 'next/link';
 import { Dates, Day } from './Dates';
-import { EventCard, TournamentCard, HighlightCard, money } from './Cards';
+import { EventCard, TournamentCard, HighlightCard, feeText, registerHref } from './Cards';
 import LiveCards from './LiveCards';
 import LiveVisual from './LiveVisual';
-import { EVENTS, TOURNAMENTS, HIGHLIGHTS, nextEvent, fullName, tournamentPath } from '@/lib/data';
+import { TOURNAMENTS, HIGHLIGHTS, fullName, tournamentPath } from '@/lib/data';
 import { SITE } from '@/lib/site';
 
-export function Hero() {
-  const e = nextEvent();
+// event: the next tournament (lib/events.js nextEventOf), or null when none is announced yet.
+export function Hero({ event: e = null }) {
   return (
     <section className="s h" id="top" aria-labelledby="h1">
       <div className="wrap">
         <h1 id="h1" data-split>PNC Padel: Padel Tournaments in Karachi</h1>
         <div className="row">
           <div>
-            <p className="lead rv">PNC Padel runs padel tournaments in Karachi, Pakistan. Follow live scores, register for the next event, watch highlights and see who won each tournament. Next up is the <Link href={`/events/${e.slug}`}>{e.name}</Link>, <Dates start={e.start} end={e.end} />, at {e.venue}.</p>
-            <div className="acts rv"><Link className="btn" href="/signup">Register for the {e.name}</Link><Link className="btn o" href="/events">All upcoming events</Link></div>
+            <p className="lead rv">
+              PNC Padel runs padel tournaments in Karachi, Pakistan. Follow live scores, register for the next event, watch highlights and see who won each tournament.
+              {e && <> Next up is the <Link href={`/events/${e.slug}`}>{e.name}</Link>, <Dates start={e.start} end={e.end} />{e.venue ? `, at ${e.venue}` : ''}.</>}
+            </p>
+            <div className="acts rv">
+              {e && e.phase === 'open'
+                ? <Link className="btn" href={registerHref(e)}>Register for the {e.name}</Link>
+                : <Link className="btn" href="/signup">Create a player account</Link>}
+              <Link className="btn o" href="/events">All upcoming events</Link>
+            </div>
           </div>
           <div className="cue" aria-hidden="true"><i />Scroll to enter the court</div>
         </div>
@@ -37,14 +45,22 @@ export function LiveBlock() {
   );
 }
 
-export function UpcomingBlock() {
-  const e = nextEvent();
+export function UpcomingBlock({ events = [] }) {
+  const upcoming = events.filter((ev) => ev.phase !== 'finished').slice(0, 3);
+  const e = upcoming.find((ev) => ev.phase === 'open') || upcoming.find((ev) => ev.phase !== 'cancelled') || null;
   return (
     <section className="s" id="events" aria-labelledby="h-events">
       <div className="wrap">
         <h2 id="h-events" data-split>Upcoming padel tournaments in Karachi</h2>
-        <p className="lead rv">The next PNC Padel tournament is the {e.name}, from <Day iso={e.start} /> to <Day iso={e.end} /> at {e.venue}. Entry is {money(e.fee)} per player. Registration closes on <Day iso={e.deadline} />.</p>
-        <div className="evs">{EVENTS.map((ev) => <EventCard key={ev.slug} e={ev} />)}</div>
+        {e ? (
+          <p className="lead rv">
+            The next PNC Padel tournament is the {e.name}, <Dates start={e.start} end={e.end} />{e.venue ? ` at ${e.venue}` : ''}. Entry is {feeText(e)}.
+            {e.phase === 'open' && e.deadline && <> Registration closes on <Day iso={e.deadline} />.</>}
+          </p>
+        ) : (
+          <p className="lead rv">The next tournament will be announced here soon. Create a player account and you will get a notification the moment it opens.</p>
+        )}
+        {upcoming.length > 0 && <div className="evs">{upcoming.map((ev) => <EventCard key={ev.slug} e={ev} />)}</div>}
         <p className="more2 rv"><Link href="/events">All upcoming PNC Padel events</Link></p>
       </div>
     </section>

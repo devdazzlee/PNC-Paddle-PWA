@@ -7,7 +7,9 @@ import Loader from './Loader';
 
 function loginTarget(reason, pathname) {
   if (reason === 'logout') return '/login?loggedOut=1';
-  const params = new URLSearchParams({ next: pathname || '/dashboard' });
+  // Keep the query, so a link like /dashboard?tab=register&event=x lands on the same place after login.
+  const search = typeof window === 'undefined' ? '' : window.location.search;
+  const params = new URLSearchParams({ next: `${pathname || '/dashboard'}${search}` });
   if (reason === 'expired') params.set('expired', '1');
   return `/login?${params}`;
 }

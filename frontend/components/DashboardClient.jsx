@@ -1,18 +1,21 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { EVENTS, getEvent } from '@/lib/data';
-import { dateParts, fmtDay, timeAgo } from '@/lib/format';
-import { money } from '@/components/Cards';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fmtDay, timeAgo } from '@/lib/format';
+import { PHASE_LABEL, eventPhase, fmtRange, money } from '@/lib/eventInfo';
+import { playerTarget, targetLabel } from '@/lib/noteTargets';
 import { useAuth } from './AuthProvider';
 import RequireAuth from './RequireAuth';
 import { LoaderInline, Spinner } from './Loader';
 import Icon from './DashIcon';
 import DashboardSkeleton from './DashboardSkeleton';
 import ProfilePanel from './ProfilePanel';
+import SecurityPanel from './SecurityPanel';
+import { MatchesPanel, PaymentsPanel, NextMatchCard } from './DashboardPanels';
 import { avatarUrl } from './PhotoField';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { SITE } from '@/lib/site';
+import { ShowMore, useShowMore } from './ShowMore';
 import {
   ensurePushSubscription,
   friendlyPushError,
@@ -31,12 +34,6 @@ function PlayerAvatar({ player, name, className = 'dash-avatar' }) {
   );
 }
 
-const CATEGORIES = [
-  { value: 'beginner', label: 'Beginner' },
-  { value: 'intermediate', label: 'Intermediate' },
-  { value: 'pro', label: 'Pro' },
-];
-
 const STATUS_LABEL = {
   awaiting_partner: 'Waiting for pair',
   awaiting_payment: 'Payment due',
@@ -53,6 +50,8 @@ const NAV = [
   { id: 'register', label: 'Register', icon: 'plus' },
   { id: 'invites', label: 'Pair invites', icon: 'invite' },
   { id: 'teams', label: 'My teams', icon: 'users' },
+  { id: 'matches', label: 'Matches', icon: 'calendar' },
+  { id: 'payments', label: 'Payments', icon: 'card' },
   { id: 'profile', label: 'Profile', icon: 'user' },
 ];
 
@@ -68,61 +67,33 @@ const TAKEN = [...CONFIRMED, 'rejected'];
 // Open invites one player may have out for one event (the server checks the same limit).
 const MAX_OPEN_INVITES = 5;
 
-const PHASE_LABEL = {
-  open: 'Registration open',
-  closed: 'Registration closed',
-  live: 'Happening now',
-  finished: 'Finished',
-};
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function eventPhase(event, now = Date.now()) {
-  const start = new Date(event.start).getTime();
-  const end = new Date(event.end || event.start).getTime();
-  const deadline = event.deadline ? new Date(event.deadline).getTime() : start;
-  if (now > end) return 'finished';
-  if (now >= start) return 'live';
-  if (now > deadline) return 'closed';
-  return 'open';
-}
-
-function fmtRange(event) {
-  const a = dateParts(event.start);
-  const b = dateParts(event.end || event.start);
-  if (a.y === b.y && a.m === b.m) {
-    return a.d === b.d ? fmtDay(event.start) : `${a.d}–${b.d} ${MONTHS[a.m - 1]} ${a.y}`;
-  }
-  return `${fmtDay(event.start)} – ${fmtDay(event.end)}`;
+// "PKR 2,500 / player", or "PKR 2,000–3,000 / player" when the categories differ.
+function feeLine(event) {
+  const fees = [...new Set((event.categories || []).map((c) => c.fee))].filter(Number.isFinite).sort((a, b) => a - b);
+  if (fees.length > 1) return `${money(fees[0])}–${fees[fees.length - 1].toLocaleString('en-US')} / player`;
+  return `${money(fees[0] ?? event.fee)} / player`;
 }
 
 // "Just now" → "just now" mid-sentence ("Sent just now"); dates like "20 Dec" stay as they are.
 const inSentence = (text) => (/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 
-// The dashboard tab a notification is about. The backend's phone push opens the same place (push.js).
-const NOTE_TARGET = {
-  pair_invite: { tab: 'invites', view: 'received', cta: 'View invite' },
-  pair_invite_cancelled: { tab: 'invites', view: 'received', cta: 'View invites' },
-  pair_not_picked: { tab: 'invites', view: 'received', cta: 'View invites' },
-  pair_said_yes: { tab: 'invites', view: 'sent', cta: 'Pick your pair' },
-  pair_declined: { tab: 'invites', view: 'sent', cta: 'View invites' },
-  pair_invite_closed: { tab: 'invites', view: 'sent', cta: 'View invites' },
-  pair_accepted: { tab: 'teams', cta: 'View team' },
-  pair_confirmed: { tab: 'teams', cta: 'View team' },
-  pair_cancelled: { tab: 'teams', cta: 'View teams' },
-  payment_submitted: { tab: 'teams', cta: 'View team' },
-  team_approved: { tab: 'teams', cta: 'View team' },
-  team_rejected: { tab: 'teams', cta: 'View team' },
-};
-
-function noteTarget(type) {
-  return NOTE_TARGET[type] || { tab: 'alerts', cta: 'Open alerts' };
+// Where a notification leads (lib/noteTargets.js, the same table the phone push uses).
+function noteUrl(note) {
+  const target = playerTarget(note.type, note.data || {});
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(target)) if (value) params.set(key, value);
+  return `/dashboard?${params}`;
 }
 
-function noteUrl(type) {
-  const { tab, view } = noteTarget(type);
-  return `/dashboard?tab=${tab}${view ? `&view=${view}` : ''}`;
-}
+// Notification filters in the inbox.
+const NOTE_GROUPS = [
+  { id: 'all', label: 'All' },
+  { id: 'unread', label: 'Unread' },
+  { id: 'pairing', label: 'Pairing', test: (type) => type.startsWith('pair_') },
+  { id: 'payments', label: 'Payments', test: (type) => type.startsWith('payment_') || type.startsWith('team_') },
+  { id: 'matches', label: 'Matches', test: (type) => type.startsWith('match_') },
+  { id: 'events', label: 'Tournaments', test: (type) => type.startsWith('event_') || type === 'broadcast' },
+];
 
 const PICK_MODES = [
   { value: 'first', label: 'First to accept', hint: 'The first player to accept becomes your pair.' },
@@ -237,8 +208,7 @@ function UnpairConfirm({ team, mateName, busyId, onYes, onNo }) {
 }
 
 // "Who becomes your pair?" for one event's open invites, with room to invite more players.
-function InviteGroup({ slug, rows, busyId, onMode, onInviteMore }) {
-  const event = getEvent(slug);
+function InviteGroup({ slug, event, rows, busyId, onMode, onInviteMore }) {
   const mode = rows[0]?.pickMode === 'choose' ? 'choose' : 'first';
   const yes = rows.filter(saidYes).length;
   const canAdd = rows.length < MAX_OPEN_INVITES && (!event || eventPhase(event) === 'open');
@@ -247,7 +217,7 @@ function InviteGroup({ slug, rows, busyId, onMode, onInviteMore }) {
     <div className="dash-inv-group">
       <div className="dash-inv-group-head">
         <div>
-          <strong>{event?.name || slug}</strong>
+          <strong>{event?.name || rows[0]?.eventName || slug}</strong>
           <span>
             {rows.length} open {rows.length === 1 ? 'invite' : 'invites'}
             {yes ? ` · ${yes} said yes` : ''}
@@ -283,7 +253,7 @@ function InviteGroup({ slug, rows, busyId, onMode, onInviteMore }) {
 // Invites the player received and sent, with what happened to each one.
 function InvitesPanel({
   teams, player, view, onView, busyId, onRespond, onPick, onTakeBack, confirmId, onConfirm, onCancelInvite,
-  onOpenTeams, onRegister, onInviteMore, onMode,
+  onOpenTeams, onRegister, onInviteMore, onMode, eventsBySlug,
 }) {
   const rank = (team) => (saidYes(team) ? 0 : isOpenInvite(team) ? 1 : 2);
   const ordered = (rows) => [...rows].sort((a, b) => rank(a) - rank(b));
@@ -352,7 +322,7 @@ function InvitesPanel({
         ) : null}
 
         {view === 'sent' ? groups.map((group) => (
-          <InviteGroup key={group.slug} {...group} busyId={busyId} onMode={onMode} onInviteMore={onInviteMore} />
+          <InviteGroup key={group.slug} {...group} event={eventsBySlug.get(group.slug)} busyId={busyId} onMode={onMode} onInviteMore={onInviteMore} />
         )) : null}
 
         {rows.length === 0 ? (
@@ -371,13 +341,12 @@ function InvitesPanel({
             {rows.map((team) => {
               const isSent = team.captainId === player.id;
               const them = isSent ? team.partner : team.captain;
-              const event = getEvent(team.eventSlug);
               const outcome = inviteOutcome(team, player.id);
               const open = isOpenInvite(team);
               const yes = saidYes(team);
               const paired = outcome.key === 'accepted';
               return (
-                <li key={team.id} className={`dash-inv${yes ? ' is-yes' : open ? ' is-live' : ''}`}>
+                <li key={team.id} id={`inv-${team.id}`} className={`dash-inv${yes ? ' is-yes' : open ? ' is-live' : ''}`}>
                   <PlayerAvatar player={them} name={them?.name} className="dash-avatar dash-avatar-xs" />
                   <div className="dash-inv-main">
                     <div className="dash-inv-top">
@@ -385,7 +354,7 @@ function InvitesPanel({
                       <span className={`dash-badge ${outcome.tone}`}>{outcome.label}</span>
                     </div>
                     <p className="dash-inv-meta">
-                      {event?.name || team.eventSlug} · {team.categoryLabel} · {isSent ? 'Sent' : 'Received'} {inSentence(timeAgo(team.createdAt))}
+                      {team.eventName} · {team.categoryLabel} · {isSent ? 'Sent' : 'Received'} {inSentence(timeAgo(team.createdAt))}
                     </p>
                     {outcome.note ? <p className="dash-inv-note">{outcome.note}</p> : null}
 
@@ -440,7 +409,12 @@ function InvitesPanel({
 // `invited`: this player's open invites for the event. The form stays open after each invite, so they can
 // invite several players; `mode` decides who becomes the pair.
 function JoinForm({ event, invited = [], onCreated, onCancel, onDone }) {
-  const [category, setCategory] = useState(invited[0]?.category || 'intermediate');
+  const categories = event.categories || [];
+  const isFull = (item) => item.spotsLeft === 0;
+  const [category, setCategory] = useState(
+    invited[0]?.category || (categories.find((item) => !isFull(item)) || categories[0])?.key || '',
+  );
+  const chosen = categories.find((item) => item.key === category) || null;
   const [mode, setMode] = useState(invited[0]?.pickMode === 'choose' ? 'choose' : 'first');
   const [sentTo, setSentTo] = useState('');
   const [phone, setPhone] = useState('');
@@ -503,6 +477,10 @@ function JoinForm({ event, invited = [], onCreated, onCancel, onDone }) {
   async function sendInvite(e) {
     e.preventDefault();
     if (!available || sending || full) return;
+    if (!chosen) {
+      setError('Choose a category first.');
+      return;
+    }
     setSending(true);
     setError('');
     setSentTo('');
@@ -570,7 +548,7 @@ function JoinForm({ event, invited = [], onCreated, onCancel, onDone }) {
           <ul className="dash-join-meta">
             <li>{fmtRange(event)}</li>
             {event.venue ? <li>{event.venue}</li> : null}
-            {event.fee ? <li>{money(event.fee)} / player</li> : null}
+            {chosen ? <li>{money(chosen.fee)} / player · {money(chosen.fee * 2)} / pair</li> : null}
           </ul>
         </div>
         <button type="button" className="dash-icon-btn" onClick={onCancel} aria-label="Close">
@@ -594,20 +572,32 @@ function JoinForm({ event, invited = [], onCreated, onCancel, onDone }) {
 
       <fieldset className="dash-step">
         <legend className="dash-step-label"><span className="dash-step-n">1</span>Category</legend>
-        <div className="dash-seg">
-          {CATEGORIES.map((item) => (
-            <label key={item.value} className={`dash-seg-opt${category === item.value ? ' is-on' : ''}`}>
-              <input
-                type="radio"
-                name="category"
-                value={item.value}
-                checked={category === item.value}
-                onChange={() => setCategory(item.value)}
-              />
-              <span>{item.label}</span>
-            </label>
-          ))}
-        </div>
+        {categories.length === 0 ? (
+          <p className="dash-help is-warn">This tournament has no categories yet. Please check back soon.</p>
+        ) : (
+          <div className="dash-seg dash-seg-cats" style={{ '--cols': Math.min(categories.length, 3) }}>
+            {categories.map((item) => {
+              const off = isFull(item) && category !== item.key;
+              return (
+                <label key={item.key} className={`dash-seg-opt${category === item.key ? ' is-on' : ''}${off ? ' is-off' : ''}`}>
+                  <input
+                    type="radio"
+                    name="category"
+                    value={item.key}
+                    checked={category === item.key}
+                    disabled={off}
+                    onChange={() => setCategory(item.key)}
+                  />
+                  <span>{item.label}</span>
+                  <small>
+                    {money(item.fee)} / player
+                    {item.spotsLeft === 0 ? ' · Full' : item.spotsLeft !== null && item.spotsLeft !== undefined ? ` · ${item.spotsLeft} left` : ''}
+                  </small>
+                </label>
+              );
+            })}
+          </div>
+        )}
       </fieldset>
 
       <div className="dash-step">
@@ -684,7 +674,7 @@ function JoinForm({ event, invited = [], onCreated, onCancel, onDone }) {
       ) : null}
 
       <div className="dash-join-foot">
-        <button className="btn on" type="submit" disabled={sending || !available || full} aria-busy={sending}>
+        <button className="btn on" type="submit" disabled={sending || !available || full || !chosen} aria-busy={sending}>
           {sending ? <LoaderInline label="Sending invite" /> : available ? `Send invite to ${firstName}` : 'Send pair invite'}
         </button>
         {invited.length ? (
@@ -730,8 +720,12 @@ function fileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function PaymentBox({ team, onUpdated }) {
-  const fee = getEvent(team.eventSlug)?.fee || 0;
+function PaymentBox({ team, event, onUpdated }) {
+  const total = Number(team.amountDue || 0);
+  const perPlayer = total / 2;
+  // Each tournament can have its own account; the site-wide one is the fallback.
+  const own = event?.payment && (event.payment.account || event.payment.bank) ? event.payment : null;
+  const payTo = own || SITE.payment;
   const inputId = `shot-${team.id}`;
   const inputRef = useRef(null);
   const [file, setFile] = useState(null);
@@ -822,18 +816,19 @@ function PaymentBox({ team, onUpdated }) {
     <form className="dash-pay" onSubmit={submit} onPaste={onPaste} noValidate>
       <div className="dash-pay-head">
         <p className="rk">{team.status === 'rejected' ? 'Upload the payment again' : 'Payment'}</p>
-        {fee ? (
+        {total ? (
           <p className="dash-pay-amount">
-            <b>{money(fee * 2)}</b>
-            <span>{money(fee)} × 2 players</span>
+            <b>{money(total)}</b>
+            <span>{money(perPlayer)} × 2 players</span>
           </p>
         ) : null}
       </div>
-      {SITE.payment ? (
+      {payTo ? (
         <dl className="dash-pay-to">
-          {SITE.payment.bank ? <div><dt>Bank</dt><dd>{SITE.payment.bank}</dd></div> : null}
-          {SITE.payment.title ? <div><dt>Account title</dt><dd>{SITE.payment.title}</dd></div> : null}
-          {SITE.payment.account ? <div><dt>Account / IBAN</dt><dd>{SITE.payment.account}</dd></div> : null}
+          {payTo.bank ? <div><dt>Bank</dt><dd>{payTo.bank}</dd></div> : null}
+          {payTo.title ? <div><dt>Account title</dt><dd>{payTo.title}</dd></div> : null}
+          {payTo.account ? <div><dt>Account / IBAN</dt><dd>{payTo.account}</dd></div> : null}
+          {payTo.note ? <div className="dash-pay-to-note"><dt>Note</dt><dd>{payTo.note}</dd></div> : null}
         </dl>
       ) : null}
 
@@ -927,10 +922,36 @@ function DashboardBody() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifyState, setNotifyState] = useState('idle');
   const [notifyError, setNotifyError] = useState('');
-  const [liveAlert, setLiveAlert] = useState(null);
   const [confirmUnpair, setConfirmUnpair] = useState(null);
   const [inviteView, setInviteView] = useState('received');
+  const [events, setEvents] = useState(null); // null until loaded
+  const [matchData, setMatchData] = useState(null); // { matches, standings }
+  const [matchView, setMatchView] = useState('upcoming');
+  const [noteFilter, setNoteFilter] = useState('all');
+  const [focusId, setFocusId] = useState('');
+  const [wantEvent, setWantEvent] = useState(''); // ?event= from a "Register" link on the site
   const seenNoteIds = useRef(null);
+  const extrasAt = useRef(0);
+
+  // Tournaments and this player's matches. They change less often than invites, so they load on their own
+  // clock: at start, when a tab that shows them opens, and when a tournament or match notification arrives.
+  const loadExtras = useCallback(async () => {
+    extrasAt.current = Date.now();
+    const [eventsRes, matchesRes] = await Promise.all([
+      fetch('/api/events', { cache: 'no-store' }).catch(() => null),
+      fetch('/api/me/matches', { cache: 'no-store' }).catch(() => null),
+    ]);
+    if (eventsRes?.ok) {
+      const data = await eventsRes.json().catch(() => ({}));
+      setEvents([...(data.events || [])].sort((a, b) => new Date(a.start) - new Date(b.start)));
+    } else {
+      setEvents((prev) => prev || []);
+    }
+    if (matchesRes?.ok) {
+      const data = await matchesRes.json().catch(() => ({}));
+      setMatchData({ matches: data.matches || [], standings: data.standings || [] });
+    }
+  }, []);
 
   const reload = useCallback(async () => {
     const [teamsRes, noteRes] = await Promise.all([
@@ -947,21 +968,26 @@ function DashboardBody() {
     if (!teamsRes.ok) throw new Error(teamsData.error || 'Could not load teams.');
     const nextNotes = noteData.notifications || [];
     if (seenNoteIds.current) {
-      const fresh = nextNotes.find((note) => !seenNoteIds.current.has(note.id));
-      if (fresh) {
-        setLiveAlert(fresh);
-        // On screen, the banner above is enough. In a background tab, also show a system notification.
-        // It uses the same tag as the server's push for this alert, so the two never show twice.
+      const fresh = nextNotes.filter((note) => !seenNoteIds.current.has(note.id) && !note.readAt);
+      if (fresh.length) {
+        // On screen, the unread badge and the inbox show it. In a background tab, also show a system
+        // notification, with the same tag as the server's push for it, so the two never show twice.
         if (document.visibilityState === 'hidden') {
-          showLocalNotification(fresh.title, fresh.body, `${fresh.type || 'alert'}-${fresh.id}`, noteUrl(fresh.type)).catch(() => {});
+          const note = fresh[0];
+          showLocalNotification(note.title, note.body, `${note.type || 'alert'}-${note.id}`, noteUrl(note)).catch(() => {});
         }
+        if (fresh.some((note) => /^(event|match)_/.test(note.type || ''))) loadExtras().catch(() => {});
       }
     }
     seenNoteIds.current = new Set(nextNotes.map((note) => note.id));
     setTeams(teamsData.teams || []);
     setNotifications(nextNotes);
     setUnread(noteData.unread || 0);
-  }, [logout]);
+  }, [logout, loadExtras]);
+
+  useEffect(() => {
+    loadExtras().catch(() => setEvents((prev) => prev || []));
+  }, [loadExtras]);
 
   useEffect(() => {
     let cancelled = false;
@@ -978,15 +1004,49 @@ function DashboardBody() {
   }, [reload]);
 
   useEffect(() => {
-    // Tapping a phone notification opens /dashboard?tab=…: start on that tab, then tidy the address.
+    // A phone notification or a site link opens /dashboard?tab=…&view=…&focus=…&event=…: start on that tab,
+    // scroll to the card it is about, then tidy the address.
     const params = new URLSearchParams(window.location.search);
     const tab = params.get('tab');
     if (!tab) return;
     if (NAV.some((item) => item.id === tab)) setSection(tab);
     const view = params.get('view');
     if (view === 'sent' || view === 'received') setInviteView(view);
+    const focus = params.get('focus');
+    if (focus && /^[a-z]+-[\w-]+$/.test(focus)) setFocusId(focus);
+    const event = params.get('event');
+    if (event && /^[a-z0-9-]+$/.test(event)) setWantEvent(event);
     window.history.replaceState(window.history.state, '', window.location.pathname);
   }, []);
+
+  // Scroll to the card a notification is about and flash it. The card may appear only after data loads,
+  // so this looks again for a couple of seconds.
+  useEffect(() => {
+    if (!focusId || loading) return undefined;
+    let tries = 0;
+    let timer;
+    const find = () => {
+      const node = document.getElementById(focusId);
+      if (node) {
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        node.classList.add('is-focus');
+        setTimeout(() => node.classList.remove('is-focus'), 2600);
+        setFocusId('');
+        return;
+      }
+      tries += 1;
+      if (tries < 12) timer = setTimeout(find, 200);
+      else setFocusId('');
+    };
+    timer = setTimeout(find, 60);
+    return () => clearTimeout(timer);
+  }, [focusId, section, loading, teams, matchData, events, inviteView, matchView]);
+
+  // Tabs that show tournaments or matches refresh them when opened (at most every 20 seconds).
+  useEffect(() => {
+    if (!['overview', 'events', 'register', 'matches'].includes(section)) return;
+    if (Date.now() - extrasAt.current > 20000) loadExtras().catch(() => {});
+  }, [section, loadExtras]);
 
   useEffect(() => {
     if (typeof Notification === 'undefined') return;
@@ -1035,6 +1095,23 @@ function DashboardBody() {
     await fetch('/api/me/notifications/read', { method: 'POST' });
     setUnread(0);
     setNotifications((rows) => rows.map((n) => ({ ...n, readAt: n.readAt || new Date().toISOString() })));
+  }
+
+  // Opening a notification marks it read and goes to what it is about.
+  function openNote(note) {
+    if (!note.readAt) {
+      setNotifications((rows) => rows.map((n) => (n.id === note.id ? { ...n, readAt: new Date().toISOString() } : n)));
+      setUnread((n) => Math.max(0, n - 1));
+      fetch(`/api/me/notifications/${note.id}/read`, { method: 'POST' })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => { if (data && typeof data.unread === 'number') setUnread(data.unread); })
+        .catch(() => {});
+    }
+    const target = playerTarget(note.type, note.data || {});
+    if (target.tab === 'alerts') return;
+    if (target.tab === 'matches') setMatchView(note.type === 'match_result' ? 'results' : 'upcoming');
+    go(target.tab, target.view || undefined);
+    if (target.focus) setFocusId(target.focus);
   }
 
   async function respond(teamId, action) {
@@ -1201,6 +1278,23 @@ function DashboardBody() {
     setMenuOpen(false);
   }
 
+  const eventsBySlug = useMemo(() => new Map((events || []).map((event) => [event.slug, event])), [events]);
+
+  // "Register" on the site links to /dashboard?tab=register&event=slug: open that form once data is in.
+  useEffect(() => {
+    if (!wantEvent || loading || events === null) return;
+    const event = eventsBySlug.get(wantEvent);
+    const taken = teams.some((t) => t.eventSlug === wantEvent && TAKEN.includes(t.status));
+    setWantEvent('');
+    if (event && eventPhase(event) === 'open' && !taken) {
+      setSection('register');
+      setJoiningSlug(wantEvent);
+    } else if (event) {
+      setSection('events');
+      setFocusId(`event-${wantEvent}`);
+    }
+  }, [wantEvent, loading, events, eventsBySlug, teams]);
+
   useEffect(() => {
     if (!menuOpen) return undefined;
     const prev = document.body.style.overflow;
@@ -1212,6 +1306,15 @@ function DashboardBody() {
     };
   }, [menuOpen]);
 
+  const notesShown = notifications.filter((note) => {
+    if (noteFilter === 'all') return true;
+    if (noteFilter === 'unread') return !note.readAt;
+    const group = NOTE_GROUPS.find((item) => item.id === noteFilter);
+    return group?.test ? group.test(note.type || '') : true;
+  });
+  // The list refreshes on its own: only changing the filter folds it back to the first page.
+  const notePager = useShowMore(notesShown, { pageSize: 30, resetKey: noteFilter });
+
   if (loading) return <DashboardSkeleton label="Loading your hub" />;
   if (error && teams.length === 0) {
     return <p className="err dsh-error" role="alert">{error}</p>;
@@ -1221,7 +1324,7 @@ function DashboardBody() {
   // can invite several players, and confirming one pair closes the other invites.
   const holdsPlace = (t) => TAKEN.includes(t.status);
   const blockedEvents = new Set(teams.filter(holdsPlace).map((t) => t.eventSlug));
-  const allEvents = [...EVENTS].sort((a, b) => new Date(a.start) - new Date(b.start));
+  const allEvents = events || [];
   const openEvents = allEvents.filter((event) => eventPhase(event) === 'open' && !blockedEvents.has(event.slug));
   const featured = openEvents[0] || null;
   const firstName = player.name.trim().split(/\s+/)[0] || player.name;
@@ -1235,6 +1338,11 @@ function DashboardBody() {
   const teamsById = new Map(teams.map((t) => [t.id, t]));
   const approvedCount = myTeams.filter((t) => t.status === 'approved').length;
   const currentNav = NAV.find((item) => item.id === section) || NAV[0];
+  const myMatches = matchData?.matches || [];
+  const nextMatch = myMatches.find((m) => m.status === 'live') || myMatches.find((m) => m.status === 'scheduled') || null;
+  const upcomingCount = myMatches.filter((m) => m.status === 'scheduled' || m.status === 'live').length;
+  // Pairs whose entry fee this player has to upload (the captain pays for both).
+  const toPay = myTeams.filter((t) => t.captainId === player.id && (t.status === 'awaiting_payment' || t.status === 'rejected'));
 
   return (
     <div className={`dsh ${menuOpen ? 'is-open' : ''}`}>
@@ -1274,6 +1382,8 @@ function DashboardBody() {
               </span>
               {item.id === 'alerts' && unread > 0 ? <em>{unread}</em> : null}
               {item.id === 'invites' && inviteBadge > 0 ? <em>{inviteBadge}</em> : null}
+              {item.id === 'payments' && toPay.length > 0 ? <em>{toPay.length}</em> : null}
+              {item.id === 'matches' && upcomingCount > 0 ? <small>{upcomingCount}</small> : null}
             </button>
           ))}
         </nav>
@@ -1317,29 +1427,6 @@ function DashboardBody() {
 
         {flash ? <p className="ok dash-flash" role="status">{flash}</p> : null}
         {error ? <p className="err dash-flash" role="alert">{error}</p> : null}
-        {liveAlert ? (
-          <div className="dash-live-alert" role="alertdialog" aria-live="assertive">
-            <div>
-              <strong>{liveAlert.title}</strong>
-              <span>{liveAlert.body}</span>
-            </div>
-            <div className="dash-invite-actions">
-              <button
-                type="button"
-                className="btn on"
-                onClick={() => {
-                  const target = noteTarget(liveAlert.type);
-                  setLiveAlert(null);
-                  go(target.tab, target.view);
-                }}
-              >
-                {noteTarget(liveAlert.type).cta}
-              </button>
-              <button type="button" className="btn o" onClick={() => setLiveAlert(null)}>Dismiss</button>
-            </div>
-          </div>
-        ) : null}
-
         {section === 'overview' ? (
           <div className="dsh-grid">
             <section className="glass dash-panel">
@@ -1349,15 +1436,40 @@ function DashboardBody() {
                   <h3>Hi, {firstName}</h3>
                 </div>
               </div>
-              <p className="dash-hint">Use the sidebar to register with a pair, check notifications, and track team approval.</p>
+              <div className="dash-kpis">
+                <button type="button" onClick={() => go('teams')}><span>Teams</span><b>{myTeams.length}</b><small>{approvedCount} approved</small></button>
+                <button type="button" onClick={() => go('matches')}><span>Matches</span><b>{upcomingCount}</b><small>coming up</small></button>
+                <button type="button" onClick={() => go('alerts')}><span>Notifications</span><b>{unread}</b><small>unread</small></button>
+                <button type="button" onClick={() => go('events')}><span>Tournaments</span><b>{openEvents.length}</b><small>open to enter</small></button>
+              </div>
               <div className="dsh-quick">
                 <button type="button" className="btn on" onClick={() => go('register')}>Register</button>
                 <button type="button" className="btn o" onClick={() => go('teams')}>My teams</button>
-                <button type="button" className="btn o" onClick={() => go('alerts')}>
-                  Alerts{unread ? ` (${unread})` : ''}
-                </button>
+                <button type="button" className="btn o" onClick={() => go('matches')}>My matches</button>
               </div>
             </section>
+
+            {toPay.length > 0 ? (
+              <section className="glass dash-panel">
+                <div className="dash-panel-head">
+                  <div>
+                    <p className="rk">Action needed</p>
+                    <h3>Entry fee to pay</h3>
+                  </div>
+                </div>
+                <ul className="dash-regs">
+                  {toPay.map((team) => (
+                    <li key={`pay-${team.id}`}>
+                      <div className="dash-reg-main">
+                        <strong>{team.status === 'rejected' ? 'Upload the payment again' : `${money(team.amountDue)} for you and ${firstNameOf(team.partner?.name)}`}</strong>
+                        <span>{team.eventName} · {team.categoryLabel}</span>
+                      </div>
+                      <button type="button" className="btn on" onClick={() => { go('teams'); setFocusId(`team-${team.id}`); }}>Upload payment</button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
 
             {inviteBadge > 0 ? (
               <section className="glass dash-panel">
@@ -1368,36 +1480,32 @@ function DashboardBody() {
                   </div>
                 </div>
                 <ul className="dash-regs">
-                  {toPick.map((team) => {
-                    const event = getEvent(team.eventSlug);
-                    return (
-                      <li key={`pick-${team.id}`}>
-                        <div className="dash-reg-main">
-                          <strong>{team.partner?.name} said yes</strong>
-                          <span>{event?.name || team.eventSlug} · {team.categoryLabel}</span>
-                        </div>
-                        <PickButton team={team} busyId={busyId} onPick={pick} />
-                      </li>
-                    );
-                  })}
-                  {pendingInvites.map((team) => {
-                    const event = getEvent(team.eventSlug);
-                    return (
-                      <li key={team.id}>
-                        <div className="dash-reg-main">
-                          <strong>{team.captain?.name} invited you</strong>
-                          <span>{event?.name || team.eventSlug} · {team.categoryLabel}</span>
-                        </div>
-                        <InviteAnswer team={team} busyId={busyId} onRespond={respond} />
-                      </li>
-                    );
-                  })}
+                  {toPick.map((team) => (
+                    <li key={`pick-${team.id}`}>
+                      <div className="dash-reg-main">
+                        <strong>{team.partner?.name} said yes</strong>
+                        <span>{team.eventName} · {team.categoryLabel}</span>
+                      </div>
+                      <PickButton team={team} busyId={busyId} onPick={pick} />
+                    </li>
+                  ))}
+                  {pendingInvites.map((team) => (
+                    <li key={team.id}>
+                      <div className="dash-reg-main">
+                        <strong>{team.captain?.name} invited you</strong>
+                        <span>{team.eventName} · {team.categoryLabel}</span>
+                      </div>
+                      <InviteAnswer team={team} busyId={busyId} onRespond={respond} />
+                    </li>
+                  ))}
                 </ul>
                 <button type="button" className="dash-link-btn dash-panel-more" onClick={() => go('invites')}>
                   See all pair invites
                 </button>
               </section>
             ) : null}
+
+            <NextMatchCard match={nextMatch} onOpen={(match) => { setMatchView('upcoming'); go('matches'); setFocusId(`match-${match.id}`); }} />
 
             {featured ? (
               <section className="glass dash-focus">
@@ -1406,9 +1514,10 @@ function DashboardBody() {
                   <h3>{featured.name}</h3>
                   <p>{featured.summary}</p>
                   <ul className="dash-focus-facts">
-                    <li>{fmtDay(featured.start)}</li>
-                    <li>{featured.venue}</li>
-                    <li>{money(featured.fee)} / player</li>
+                    <li>{fmtRange(featured)}</li>
+                    {featured.venue ? <li>{featured.venue}</li> : null}
+                    <li>{feeLine(featured)}</li>
+                    {featured.categories?.length ? <li>{featured.categories.map((c) => c.label).join(' · ')}</li> : null}
                   </ul>
                 </div>
                 <div className="dash-focus-actions">
@@ -1427,7 +1536,7 @@ function DashboardBody() {
             <div className="dash-panel-head">
               <div>
                 <p className="rk">Inbox</p>
-                <h3>Pair & payment updates</h3>
+                <h3>Notifications</h3>
               </div>
               <div className="dash-invite-actions">
                 {pushSupported() && (notifyState === 'idle' || notifyState === 'busy') ? (
@@ -1444,11 +1553,33 @@ function DashboardBody() {
             {notifyState === 'blocked' ? (
               <p className="dash-hint">Alerts are blocked for this site. To get them, allow notifications in your browser settings.</p>
             ) : null}
+            {notifications.length > 0 ? (
+              <div className="dash-chips" role="group" aria-label="Filter notifications">
+                {NOTE_GROUPS.map((group) => {
+                  const n = group.id === 'all' ? notifications.length
+                    : group.id === 'unread' ? unread
+                      : notifications.filter((note) => group.test(note.type || '')).length;
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      className={`dash-chip${noteFilter === group.id ? ' is-on' : ''}`}
+                      aria-pressed={noteFilter === group.id}
+                      onClick={() => setNoteFilter(group.id)}
+                    >
+                      {group.label}<small>{n}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
             {notifications.length === 0 ? (
-              <div className="dash-empty-box"><p>No notifications yet.</p></div>
+              <div className="dash-empty-box"><p>No notifications yet. Invites, payments, tournaments and match times show up here.</p></div>
+            ) : notesShown.length === 0 ? (
+              <div className="dash-empty-box"><p>Nothing here. Try another filter.</p></div>
             ) : (
               <ul className="dash-notes">
-                {notifications.map((note) => {
+                {notePager.shown.map((note) => {
                   const team = note.data?.teamId ? teamsById.get(Number(note.data.teamId)) : null;
                   const isInvite = note.type === 'pair_invite' && team && team.partnerId === player.id;
                   const canAnswer = isInvite && isOpenInvite(team) && !team.respondedAt;
@@ -1458,13 +1589,23 @@ function DashboardBody() {
                   const canPay = ['pair_accepted', 'pair_confirmed', 'team_rejected'].includes(note.type)
                     && team?.captainId === player.id
                     && (team.status === 'awaiting_payment' || team.status === 'rejected');
+                  const target = playerTarget(note.type, note.data || {});
+                  const cta = targetLabel(target.tab);
                   return (
-                    <li key={note.id} className={note.readAt ? '' : 'is-new'}>
-                      <div className="dash-note-head">
-                        <strong>{note.title}</strong>
-                        <time dateTime={note.createdAt}>{timeAgo(note.createdAt)}</time>
-                      </div>
-                      <p className="dash-note-body">{note.body}</p>
+                    <li key={note.id} className={`dash-note${note.readAt ? '' : ' is-new'}${cta ? ' is-link' : ''}`}>
+                      <button
+                        type="button"
+                        className="dash-note-open"
+                        onClick={() => openNote(note)}
+                        aria-label={cta ? `${note.title}. ${cta}` : `${note.title}${note.readAt ? '' : '. Mark as read'}`}
+                      >
+                        <span className="dash-note-head">
+                          <strong>{note.title}</strong>
+                          <time dateTime={note.createdAt}>{timeAgo(note.createdAt)}</time>
+                        </span>
+                        <span className="dash-note-body">{note.body}</span>
+                        {cta ? <span className="dash-note-cta">{cta}<Icon name="arrow" /></span> : null}
+                      </button>
                       {canAnswer ? <InviteAnswer team={team} busyId={busyId} onRespond={respond} /> : null}
                       {canPick ? <PickButton team={team} busyId={busyId} onPick={pick} /> : null}
                       {answered ? (
@@ -1474,20 +1615,23 @@ function DashboardBody() {
                         </p>
                       ) : null}
                       {canPay ? (
-                        <button type="button" className="btn o" onClick={() => go('teams')}>Upload payment</button>
+                        <button type="button" className="btn o" onClick={() => openNote(note)}>Upload payment</button>
                       ) : null}
                     </li>
                   );
                 })}
               </ul>
             )}
+            <ShowMore pager={notePager} noun="notifications" />
           </section>
         ) : null}
 
         {section === 'events' ? (
-          allEvents.length === 0 ? (
+          events === null ? (
+            <section className="glass dash-panel"><p className="dash-hint"><Spinner size="xs" /> Loading tournaments…</p></section>
+          ) : allEvents.length === 0 ? (
             <section className="glass dash-panel">
-              <div className="dash-empty-box"><p>No events announced yet. Check back soon.</p></div>
+              <div className="dash-empty-box"><p>No tournaments announced yet. You&apos;ll get a notification as soon as one opens.</p></div>
             </section>
           ) : (
             <div className="dash-events">
@@ -1514,17 +1658,26 @@ function DashboardBody() {
                     : `${invites.length} players invited you to pair up.`;
                 }
                 return (
-                  <article key={event.slug} className="glass dash-event">
+                  <article key={event.slug} id={`event-${event.slug}`} className="glass dash-event">
                     <div className="dash-event-top">
                       <span className="dash-event-date">{fmtRange(event)}</span>
-                      <span className={`dash-badge ${phase === 'open' ? 'open' : phase === 'live' ? 'on' : ''}`}>{PHASE_LABEL[phase]}</span>
+                      <span className={`dash-badge ${phase === 'open' ? 'open' : phase === 'live' ? 'on' : phase === 'cancelled' ? 'no' : ''}`}>{PHASE_LABEL[phase]}</span>
                     </div>
                     <h4>{event.name}</h4>
                     {event.summary ? <p className="dash-event-copy">{event.summary}</p> : null}
+                    {event.categories?.length ? (
+                      <ul className="dash-event-cats">
+                        {event.categories.map((c) => (
+                          <li key={c.key} className={c.spotsLeft === 0 ? 'is-full' : ''}>
+                            <b>{c.label}</b>
+                            <span>{money(c.fee)} / player{c.spotsLeft === 0 ? ' · Full' : c.spotsLeft !== null && c.spotsLeft !== undefined ? ` · ${c.spotsLeft} spots left` : ''}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                     <ul className="dash-event-facts">
                       {event.venue ? <li><span>Venue</span><b>{event.venue}</b></li> : null}
-                      {event.fee ? <li><span>Entry fee</span><b>{money(event.fee)} / player</b></li> : null}
-                      {event.deadline ? <li><span>Registration closes</span><b>{fmtDay(event.deadline)}</b></li> : null}
+                      {event.deadline && phase !== 'cancelled' ? <li><span>Registration closes</span><b>{fmtDay(event.deadline)}</b></li> : null}
                       {event.prize ? <li><span>Prize</span><b>{money(event.prize)}</b></li> : null}
                     </ul>
                     {you ? <p className={`dash-event-you${myTeam ? ' is-in' : ''}`}>{you}</p> : null}
@@ -1552,7 +1705,7 @@ function DashboardBody() {
                         </button>
                       ) : null}
                       <Link className="dash-quiet dash-event-link" href={`/events/${event.slug}`} target="_blank" rel="noopener">
-                        Event page <Icon name="external" />
+                        Schedule and details <Icon name="external" />
                       </Link>
                     </div>
                   </article>
@@ -1564,10 +1717,12 @@ function DashboardBody() {
 
         {section === 'register' ? (
           <div className="dsh-grid">
-            {joiningSlug ? (
+            {events === null ? (
+              <section className="glass dash-panel"><p className="dash-hint"><Spinner size="xs" /> Loading tournaments…</p></section>
+            ) : joiningSlug ? (
               <JoinForm
                 key={joiningSlug}
-                event={getEvent(joiningSlug) || { slug: joiningSlug, name: joiningSlug }}
+                event={eventsBySlug.get(joiningSlug) || { slug: joiningSlug, name: joiningSlug, categories: [] }}
                 invited={sentWaiting.filter((t) => t.eventSlug === joiningSlug)}
                 onCancel={() => setJoiningSlug('')}
                 onDone={() => go('invites', 'sent')}
@@ -1595,13 +1750,14 @@ function DashboardBody() {
               openEvents.map((event) => (
                 <section key={event.slug} className="glass dash-focus">
                   <div className="dash-focus-copy">
-                    <p className="rk">{fmtDay(event.start)}</p>
+                    <p className="rk">{fmtRange(event)}</p>
                     <h3>{event.name}</h3>
                     <p>Pick a category and invite one or more players by phone. Once your pair is confirmed, you upload the payment.</p>
                     <ul className="dash-focus-facts">
-                      <li>{event.venue}</li>
-                      <li>{money(event.fee)} / player</li>
-                      <li>Closes {fmtDay(event.deadline)}</li>
+                      {event.venue ? <li>{event.venue}</li> : null}
+                      <li>{feeLine(event)}</li>
+                      {event.categories?.length ? <li>{event.categories.map((c) => c.label).join(' · ')}</li> : null}
+                      {event.deadline ? <li>Closes {fmtDay(event.deadline)}</li> : null}
                     </ul>
                   </div>
                   <div className="dash-focus-actions">
@@ -1633,6 +1789,7 @@ function DashboardBody() {
             onRegister={() => go('register')}
             onInviteMore={startJoin}
             onMode={setInviteMode}
+            eventsBySlug={eventsBySlug}
           />
         ) : null}
 
@@ -1675,7 +1832,7 @@ function DashboardBody() {
             ) : (
               <div className="dash-team-list">
                 {myTeams.map((team) => {
-                  const event = getEvent(team.eventSlug);
+                  const event = eventsBySlug.get(team.eventSlug);
                   const isCaptain = team.captainId === player.id;
                   const mate = isCaptain ? team.partner : team.captain;
                   const payer = firstNameOf(team.captain?.name);
@@ -1684,10 +1841,10 @@ function DashboardBody() {
                   const canUnpair = team.status === 'awaiting_payment' || team.status === 'rejected';
                   const locked = team.status === 'awaiting_approval' || team.status === 'approved';
                   return (
-                    <article key={team.id} className="dash-team">
+                    <article key={team.id} id={`team-${team.id}`} className="dash-team">
                       <div className="dash-team-top">
                         <div>
-                          <strong>{event?.name || team.eventSlug}</strong>
+                          <strong>{team.eventName}</strong>
                           <span>{team.categoryLabel} · Pair: {mate?.name}</span>
                         </div>
                         <span className={`dash-badge ${team.status === 'approved' ? 'on' : team.status === 'rejected' ? 'no' : 'open'}`}>
@@ -1704,6 +1861,7 @@ function DashboardBody() {
                       {needsPayment && isCaptain ? (
                         <PaymentBox
                           team={team}
+                          event={event}
                           onUpdated={(updated) => {
                             if (updated) setTeams((rows) => rows.map((row) => (row.id === updated.id ? updated : row)));
                             setFlash(`Payment sent to the club. ${firstNameOf(mate?.name)} has been told, and you'll both get a notification once it's approved.`);
@@ -1722,7 +1880,10 @@ function DashboardBody() {
                         </p>
                       ) : null}
                       {team.status === 'approved' ? (
-                        <p className="ok">Team approved. You&apos;re registered for this tournament.</p>
+                        <p className="ok">
+                          Team approved. You&apos;re registered for this tournament
+                          {team.amountPaid !== null && team.amountPaid !== undefined ? ` (${money(team.amountPaid)} received)` : ''}.
+                        </p>
                       ) : null}
                       {confirmUnpair === team.id ? (
                         <UnpairConfirm
@@ -1755,7 +1916,29 @@ function DashboardBody() {
           </section>
         ) : null}
 
-        {section === 'profile' ? <ProfilePanel player={player} /> : null}
+        {section === 'matches' ? (
+          <MatchesPanel
+            data={matchData}
+            loading={!matchData}
+            view={matchView}
+            onView={setMatchView}
+          />
+        ) : null}
+
+        {section === 'payments' ? (
+          <PaymentsPanel
+            teams={myTeams}
+            player={player}
+            onOpenTeam={(team) => { go('teams'); setFocusId(`team-${team.id}`); }}
+          />
+        ) : null}
+
+        {section === 'profile' ? (
+          <div className="dsh-grid">
+            <ProfilePanel player={player} />
+            <SecurityPanel />
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -4,13 +4,17 @@ import Intro from '@/components/Intro';
 import Enhance from '@/components/Enhance';
 import SiteFooter from '@/components/SiteFooter';
 import { Hero, LiveBlock, UpcomingBlock, HighlightsBlock, PastBlock, WinnersBlock, AboutBlock } from '@/components/blocks';
-import { EVENTS, HIGHLIGHTS } from '@/lib/data';
+import { HIGHLIGHTS } from '@/lib/data';
+import { getEvents, nextEventOf } from '@/lib/events';
 import { getMatches } from '@/lib/matchData';
 import { orgGraph, eventLd, matchLd, videoLd, pastList, winnersList } from '@/lib/schema';
 
-export const revalidate = 30; // short edge cache, so a crawler spike never hits the scoring database
+// Rendered per request: tournaments come from the backend through a short shared cache (lib/events.js),
+// so a crawler spike still costs the backend one request every 20 seconds.
+export const dynamic = 'force-dynamic';
 
-export default function Home() {
+export default async function Home() {
+  const events = await getEvents();
   const matches = getMatches();
   const live = matches.filter((m) => m.status === 'live');
   const shown = live.length ? live : matches.filter((m) => m.status === 'scheduled').slice(0, 3);
@@ -20,9 +24,9 @@ export default function Home() {
       <div id="vig" />
       <Header />
       <main>
-        <Hero />
+        <Hero event={nextEventOf(events)} />
         <LiveBlock />
-        <UpcomingBlock />
+        <UpcomingBlock events={events} />
         <HighlightsBlock />
         <PastBlock />
         <WinnersBlock />
@@ -32,7 +36,7 @@ export default function Home() {
       <Enhance />
       <JsonLd data={orgGraph()} />
       {shown.map((m) => <JsonLd key={m.id} data={matchLd(m)} />)}
-      {EVENTS.map((e) => <JsonLd key={e.slug} data={eventLd(e)} />)}
+      {events.filter((e) => e.phase !== 'finished').map((e) => <JsonLd key={e.slug} data={eventLd(e)} />)}
       {HIGHLIGHTS.filter((v) => v.embedUrl || v.src).map((v) => <JsonLd key={v.slug} data={videoLd(v)} />)}
       <JsonLd data={pastList()} />
       <JsonLd data={winnersList()} />

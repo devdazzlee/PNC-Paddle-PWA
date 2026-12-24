@@ -4,22 +4,42 @@ import { fmtDay, fmtTime } from '@/lib/format';
 import { tournamentPath, fullName } from '@/lib/data';
 import VideoThumb from './VideoThumb';
 
-export const money = (n) => 'PKR ' + n.toLocaleString('en-US');
+export const money = (n) => 'PKR ' + Number(n || 0).toLocaleString('en-US');
+
+const PHASE = {
+  open: 'Registration open', closed: 'Registration closed', live: 'Happening now', finished: 'Finished', cancelled: 'Cancelled',
+};
+
+/** "PKR 2,500 per player", or "PKR 2,000 to 3,000 per player" when categories differ. */
+export function feeText(e) {
+  const fees = [...new Set((e.categories || []).map((c) => c.fee).filter((n) => Number.isFinite(n)))].sort((a, b) => a - b);
+  if (fees.length > 1) return `${money(fees[0])} to ${fees[fees.length - 1].toLocaleString('en-US')} per player`;
+  return `${money(fees.length ? fees[0] : e.fee)} per player`;
+}
+
+export const registerHref = (e) => `/dashboard?tab=register&event=${encodeURIComponent(e.slug)}`;
 
 export function EventCard({ e, h = 'h3' }) {
   const H = h;
+  const open = e.phase === 'open';
   return (
     <article className="ec glass rv">
+      <div className="ec-top">
+        <span className={`ec-phase ${e.phase}`}>{PHASE[e.phase] || 'Coming up'}</span>
+        {e.categories?.length > 0 && <span className="ec-cats">{e.categories.map((c) => c.label).join(' · ')}</span>}
+      </div>
       <H className="et"><Link href={`/events/${e.slug}`}>{e.name}</Link></H>
-      <p>{e.summary}</p>
+      {e.summary && <p>{e.summary}</p>}
       <ul className="facts">
         <li><b>Dates</b><span><Dates start={e.start} end={e.end} /></span></li>
-        <li><b>Venue</b><span>{e.venue}, Karachi</span></li>
-        <li><b>Entry fee</b><span>{money(e.fee)} per player</span></li>
+        <li><b>Venue</b><span>{[e.venue, e.city || 'Karachi'].filter(Boolean).join(', ')}</span></li>
+        <li><b>Entry fee</b><span>{feeText(e)}</span></li>
         <li><b>Prize money</b><span>{e.prize ? money(e.prize) : 'To be announced'}</span></li>
-        <li><b>Register by</b><span><Day iso={e.deadline} /></span></li>
+        {e.deadline && <li><b>Register by</b><span><Day iso={e.deadline} /></span></li>}
       </ul>
-      <Link className="btn" href="/signup">Register for the {e.name}</Link>
+      {open
+        ? <Link className="btn" href={registerHref(e)}>Register for the {e.name}</Link>
+        : <Link className="btn o" href={`/events/${e.slug}`}>{e.phase === 'cancelled' ? 'See the notice' : 'Schedule and results'}</Link>}
     </article>
   );
 }

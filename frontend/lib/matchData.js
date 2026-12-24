@@ -1,7 +1,9 @@
 import { SITE } from './site';
 
 export const PT = ['0', '15', '30', '40', 'AD'];
-const EV = 'ramzan-league-2027';
+// The sample live scores below belong to this tournament. Swap for real scoring data when it exists.
+export const SAMPLE_EVENT = { slug: 'ramzan-league-2027', name: 'PNC Padel Ramzan League', venue: 'Maidan KMC' };
+const EV = SAMPLE_EVENT.slug;
 export const build = () => {
   const live = SITE.liveDemo;
   const mk = (id, court, a, b, start, sc) => ({

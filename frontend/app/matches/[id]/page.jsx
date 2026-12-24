@@ -2,8 +2,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import SubPage from '@/components/SubPage';
 import JsonLd from '@/components/JsonLd';
-import { getMatches, PT } from '@/lib/matchData';
-import { EVENTS } from '@/lib/data';
+import { getMatches, PT, SAMPLE_EVENT } from '@/lib/matchData';
 import { matchLd } from '@/lib/schema';
 import { fmtDay, fmtTime } from '@/lib/format';
 
@@ -13,13 +12,13 @@ export const generateStaticParams = () => getMatches().map((m) => ({ id: m.id })
 export async function generateMetadata({ params }) {
   const m = find((await params).id);
   if (!m) return {};
-  const ev = EVENTS.find((e) => e.slug === m.event);
+  const ev = SAMPLE_EVENT;
   return { title: { absolute: `${m.n[0]} vs ${m.n[1]} | ${ev.name}` }, description: `${m.n[0]} vs ${m.n[1]} on Court ${m.court} at the ${ev.name} in Karachi. Score, status and start time.`, alternates: { canonical: `/matches/${m.id}` } };
 }
 export default async function Match({ params }) {
   const m = find((await params).id);
   if (!m) notFound();
-  const ev = EVENTS.find((e) => e.slug === m.event);
+  const ev = SAMPLE_EVENT;
   const status = { live: 'Live', scheduled: 'Scheduled', final: 'Final' }[m.status];
   return (
     <SubPage title={`${m.n[0]} vs ${m.n[1]}`} trail={[['Live', '/live']]} lead={`${ev.name}, Court ${m.court}, ${ev.venue}, Karachi.`}>
