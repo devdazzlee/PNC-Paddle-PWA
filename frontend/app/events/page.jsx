@@ -21,7 +21,7 @@ export default async function Events() {
   return (
     <SubPage title="Upcoming padel tournaments in Karachi" trail={[['Events', '/events']]} lead="Every PNC Padel tournament with dates, venue, categories, entry fee and registration deadline.">
       {upcoming.length
-        ? <div className="evs">{upcoming.map((e) => <EventCard key={e.slug} e={e} h="h2" />)}</div>
+        ? <div className="evs">{upcoming.map((e, i) => <EventCard key={e.slug} e={e} h="h2" i={i} />)}</div>
         : (
           <div className="ev-none glass">
             <h2>No tournament is open right now</h2>
@@ -32,7 +32,7 @@ export default async function Events() {
       {past.length > 0 && (
         <>
           <h2 className="ev-past-h">Recently finished</h2>
-          <div className="evs">{past.slice(0, 6).map((e) => <EventCard key={e.slug} e={e} h="h3" />)}</div>
+          <div className="evs">{past.slice(0, 6).map((e, i) => <EventCard key={e.slug} e={e} h="h3" i={i} />)}</div>
         </>
       )}
       {upcoming.map((e) => <JsonLd key={e.slug} data={eventLd(e)} />)}

@@ -3,6 +3,7 @@ import { Dates, Day } from './Dates';
 import { fmtDay, fmtTime } from '@/lib/format';
 import { tournamentPath, fullName } from '@/lib/data';
 import VideoThumb from './VideoThumb';
+import { IconArrow, IconCalendar, IconClock, IconPin, IconTicket, IconTrophy, IconUsers } from './Icons';
 
 export const money = (n) => 'PKR ' + Number(n || 0).toLocaleString('en-US');
 
@@ -19,54 +20,91 @@ export function feeText(e) {
 
 export const registerHref = (e) => `/dashboard?tab=register&event=${encodeURIComponent(e.slug)}`;
 
-export function EventCard({ e, h = 'h3' }) {
+// Whole days until registration closes, or null once it has. Cards render on the server, per request.
+function daysLeft(iso) {
+  const ms = new Date(iso).getTime() - Date.now();
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  return Math.floor(ms / 86_400_000);
+}
+
+const stripBrand = (name) => name.replace(/^PNC Padel\s+/i, '');
+
+export function EventCard({ e, h = 'h3', i = 0 }) {
   const H = h;
   const open = e.phase === 'open';
+  const left = open && e.deadline ? daysLeft(e.deadline) : null;
+  const details = `/events/${e.slug}`;
   return (
-    <article className="ec glass rv">
-      <div className="ec-top">
-        <span className={`ec-phase ${e.phase}`}>{PHASE[e.phase] || 'Coming up'}</span>
-        {e.categories?.length > 0 && <span className="ec-cats">{e.categories.map((c) => c.label).join(' · ')}</span>}
+    <article className={`ec glass rv ${e.phase}`} style={{ '--i': i }}>
+      <div className="ec-in">
+        <div className="ec-main">
+          <div className="ec-top">
+            <span className={`ec-phase ${e.phase}`}>{PHASE[e.phase] || 'Coming up'}</span>
+            {left !== null && <span className="ec-left">{left === 0 ? 'Closes today' : `${left} ${left === 1 ? 'day' : 'days'} left to enter`}</span>}
+          </div>
+          <H className="ec-title"><Link href={details}>{e.name}</Link></H>
+          {e.summary && <p className="ec-sum">{e.summary}</p>}
+          {e.categories?.length > 0 && (
+            <ul className="ec-chips" aria-label="Categories">
+              {e.categories.map((c) => <li key={c.key}>{c.label}</li>)}
+            </ul>
+          )}
+          <div className="ec-acts">
+            {open && <Link className="btn on" href={registerHref(e)}>Register now<span className="sr"> for the {e.name}</span></Link>}
+            <Link className="btn o" href={details}>
+              {open ? 'View details' : e.phase === 'cancelled' ? 'See the notice' : 'Schedule and results'}
+            </Link>
+          </div>
+        </div>
+        <dl className="ec-facts">
+          <div><dt><IconCalendar />Dates</dt><dd><Dates start={e.start} end={e.end} /></dd></div>
+          <div><dt><IconPin />Venue</dt><dd>{[e.venue, e.city || 'Karachi'].filter(Boolean).join(', ')}</dd></div>
+          <div><dt><IconTicket />Entry fee</dt><dd>{feeText(e)}</dd></div>
+          <div><dt><IconTrophy />Prize money</dt><dd>{e.prize ? money(e.prize) : 'To be announced'}</dd></div>
+          {e.deadline && <div className="wide"><dt><IconClock />Register by</dt><dd><Day iso={e.deadline} /></dd></div>}
+        </dl>
       </div>
-      <H className="et"><Link href={`/events/${e.slug}`}>{e.name}</Link></H>
-      {e.summary && <p>{e.summary}</p>}
-      <ul className="facts">
-        <li><b>Dates</b><span><Dates start={e.start} end={e.end} /></span></li>
-        <li><b>Venue</b><span>{[e.venue, e.city || 'Karachi'].filter(Boolean).join(', ')}</span></li>
-        <li><b>Entry fee</b><span>{feeText(e)}</span></li>
-        <li><b>Prize money</b><span>{e.prize ? money(e.prize) : 'To be announced'}</span></li>
-        {e.deadline && <li><b>Register by</b><span><Day iso={e.deadline} /></span></li>}
-      </ul>
-      {open
-        ? <Link className="btn" href={registerHref(e)}>Register for the {e.name}</Link>
-        : <Link className="btn o" href={`/events/${e.slug}`}>{e.phase === 'cancelled' ? 'See the notice' : 'Schedule and results'}</Link>}
     </article>
   );
 }
 
 export function TournamentCard({ t, i = 0, h = 'h3' }) {
-  const H = h, n = fullName(t.name);
+  const H = h, n = fullName(t.name), href = tournamentPath(t);
   return (
     <article className="tc rv" style={{ '--i': i }}>
       <span className="yr" aria-hidden="true">{t.year}</span>
-      <div className="tp"><em>{t.category}</em><span>{t.teams} teams</span></div>
-      <div><H><Link href={tournamentPath(t)}>{n}</Link></H><p className="dd"><Dates start={t.start} end={t.end} /></p></div>
-      <div className="wn">
-        <small>Winner</small><b>{t.winner}</b>
-        <span>Runner-up: {t.runnerUp}. Final score {t.score}.</span>
-        <Link className="more" href={tournamentPath(t)}>{n} results</Link>
+      <div className="tc-top">
+        <span className="tc-cat">{t.category}</span>
+        <span className="tc-teams"><IconUsers />{t.teams} teams</span>
       </div>
+      <div className="tc-head">
+        <H className="tc-title"><Link href={href}><small>PNC Padel</small> {stripBrand(n)}</Link></H>
+        <p className="tc-date"><IconCalendar /><Dates start={t.start} end={t.end} /></p>
+      </div>
+      <div className="tc-win">
+        <span className="tc-k"><IconTrophy />Winner</span>
+        <b>{t.winner}</b>
+        <span className="tc-ru">Runner-up: {t.runnerUp}</span>
+        <span className="tc-score">Final <strong>{t.score}</strong></span>
+      </div>
+      <Link className="tc-more" href={href}>Full results<span className="sr"> of the {n}</span><IconArrow /></Link>
     </article>
   );
 }
 
-export function HighlightCard({ v, tournament }) {
+export function HighlightCard({ v, tournament, h = 'h3', i = 0 }) {
+  const H = h;
   return (
-    <article className="hc rv" id={v.slug}>
+    <article className="hc glass rv" id={v.slug} style={{ '--i': i }}>
       <VideoThumb title={v.title} embedUrl={v.embedUrl} src={v.src} poster={v.poster} />
-      <h3><Link href={`/highlights#${v.slug}`}>{v.title}</Link></h3>
-      <p>{v.desc}</p>
-      <small><Day iso={v.date} />{tournament ? ' | ' + fullName(tournament.name) : ''}</small>
+      <div className="hc-body">
+        <p className="hc-meta">
+          <span><IconCalendar /><Day iso={v.date} /></span>
+          {tournament && <span className="hc-tag">{stripBrand(fullName(tournament.name))}</span>}
+        </p>
+        <H className="hc-title"><Link href={`/highlights#${v.slug}`}>{v.title}</Link></H>
+        <p className="hc-desc">{v.desc}</p>
+      </div>
     </article>
   );
 }

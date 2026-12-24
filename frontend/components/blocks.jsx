@@ -60,7 +60,7 @@ export function UpcomingBlock({ events = [] }) {
         ) : (
           <p className="lead rv">The next tournament will be announced here soon. Create a player account and you will get a notification the moment it opens.</p>
         )}
-        {upcoming.length > 0 && <div className="evs">{upcoming.map((ev) => <EventCard key={ev.slug} e={ev} />)}</div>}
+        {upcoming.length > 0 && <div className="evs">{upcoming.map((ev, i) => <EventCard key={ev.slug} e={ev} i={i} />)}</div>}
         <p className="more2 rv"><Link href="/events">All upcoming PNC Padel events</Link></p>
       </div>
     </section>
@@ -73,7 +73,7 @@ export function HighlightsBlock() {
       <div className="wrap">
         <h2 id="h-hl" data-split>Padel match highlights</h2>
         <p className="lead rv">The best rallies and moments from PNC Padel tournaments in Karachi.</p>
-        <div className="hls">{HIGHLIGHTS.map((v) => <HighlightCard key={v.slug} v={v} tournament={TOURNAMENTS.find((t) => t.slug === v.tournament)} />)}</div>
+        <div className="hls">{HIGHLIGHTS.map((v, i) => <HighlightCard key={v.slug} v={v} i={i} tournament={TOURNAMENTS.find((t) => t.slug === v.tournament)} />)}</div>
         <p className="more2 rv"><Link href="/highlights">All PNC Padel highlight videos</Link></p>
       </div>
     </section>
