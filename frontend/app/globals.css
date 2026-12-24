@@ -833,3 +833,32 @@ nav[aria-label="Main"] .wrap{gap:10px;height:64px}
 .adm-card{padding:16px}
 .adm-search{width:100%}
 }
+/* Google / Facebook sign-in */
+.social{display:grid;gap:14px;margin:8px 0 2px}
+.social-btns{display:grid;gap:10px}
+.social-btn{display:flex;align-items:center;justify-content:center;gap:12px;min-height:50px;padding:12px 18px;border-radius:99px;font:600 1rem var(--font-body),sans-serif;text-decoration:none;transition:background-color .2s,border-color .2s,transform .2s}
+.social-btn:focus-visible{outline:2px solid var(--ball);outline-offset:3px}
+.social-btn:active{transform:scale(.99)}
+.social-btn[aria-disabled="true"]{cursor:wait}
+.social-btn[aria-disabled="true"]:not(.is-busy){opacity:.6}
+.social-mark{display:inline-grid;place-items:center;width:20px;height:20px;flex:none}
+.social-btn.is-google{background:#131314;color:#e3e3e3;border:1px solid #8e918f}
+.social-btn.is-google:hover{background:#1f1f20;border-color:#b5b8b5}
+.social-btn.is-facebook{background:#1877f2;color:#fff;border:1px solid #1877f2}
+.social-btn.is-facebook:hover{background:#166fe5;border-color:#166fe5}
+.auth-or{display:flex;align-items:center;gap:12px;margin:4px 0 0;max-width:none;color:var(--mut);font-size:.88rem}
+.auth-or::before,.auth-or::after{content:"";flex:1;height:1px;background:var(--line)}
+.auth-social-err{max-width:none;margin:6px 0 0;padding:10px 14px;border-radius:12px;border:1px solid rgba(255,138,122,.45);background:rgba(255,138,122,.08)}
+.social-who{display:flex;align-items:center;gap:12px;margin:6px 0 2px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--mut);font-size:.92rem;line-height:1.4}
+.social-who b{display:block;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.social-who.is-facebook .social-mark{color:#1877f2}
+.auth-help{margin:2px 0 0;color:var(--mut);font-size:.86rem}
+/* Privacy and other plain-text pages */
+.legal{max-width:760px;padding:8px 28px 26px}
+.legal h2{font-size:1.35rem;line-height:1.1;margin:24px 0 10px;color:var(--ink)}
+.legal p,.legal li{max-width:70ch;color:var(--mut);line-height:1.6}
+.legal p{margin:0 0 10px}
+.legal ul{margin:0 0 10px;padding-left:20px;display:grid;gap:6px}
+.legal b{color:var(--ink);font-weight:600}
+.legal a{color:var(--ink)}
+@media (max-width:560px){.legal{padding:4px 18px 20px}}

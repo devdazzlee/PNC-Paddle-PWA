@@ -9,7 +9,7 @@ export default function sitemap() {
   const latest = (items, f) => new Date(Math.max(...items.map((i) => new Date(f(i)))));
   return [
     u('/'), u('/live'), u('/events', latest(EVENTS, (e) => e.start)), u('/tournaments', latest(TOURNAMENTS, (t) => t.end)),
-    u('/highlights', latest(HIGHLIGHTS, (v) => v.date)), u('/winners', latest(TOURNAMENTS, (t) => t.end)), u('/about'),
+    u('/highlights', latest(HIGHLIGHTS, (v) => v.date)), u('/winners', latest(TOURNAMENTS, (t) => t.end)), u('/about'), u('/privacy'),
     ...EVENTS.map((e) => u(`/events/${e.slug}`, new Date(e.start))),
     ...TOURNAMENTS.map((t) => u(tournamentPath(t), new Date(t.end))),
     ...getMatches().map((m) => u(`/matches/${m.id}`, new Date(m.start))),

@@ -10,6 +10,7 @@ const LINKS = [
   ['/winners', 'Winners'],
   ['/about', 'About'],
   ['/install', 'Install app'],
+  ['/privacy', 'Privacy'],
 ];
 
 export default function SiteFooter() {

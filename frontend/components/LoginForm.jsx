@@ -9,6 +9,8 @@ import PasswordField from '@/components/PasswordField';
 import { useAuth } from './AuthProvider';
 import GuestOnly from './GuestOnly';
 import { LoaderInline } from './Loader';
+import SocialButtons from './SocialButtons';
+import { socialNotice } from '@/lib/social';
 
 function noticeFor(searchParams) {
   if (searchParams.get('loggedOut') === '1') return "You're logged out.";
@@ -17,9 +19,10 @@ function noticeFor(searchParams) {
   return '';
 }
 
-function LoginFormFields() {
+function LoginFormFields({ providers }) {
   const searchParams = useSearchParams();
   const notice = noticeFor(searchParams);
+  const socialError = socialNotice(searchParams);
   const { login } = useAuth();
   const [formError, setFormError] = useState('');
 
@@ -52,6 +55,8 @@ function LoginFormFields() {
       {notice && !formError ? (
         <p className="ok" role="status">{notice}</p>
       ) : null}
+      {socialError && !formError ? <p className="err auth-social-err" role="alert">{socialError}</p> : null}
+      <SocialButtons providers={providers} from="login" next={searchParams.get('next') || ''} />
       <label htmlFor="l1">Email</label>
       <input id="l1" name="email" type="email" autoComplete="email" placeholder="you@email.com" value={formik.values.email} onChange={formik.handleChange} onBlur={formik.handleBlur} aria-invalid={show('email') ? 'true' : 'false'} />
       {show('email') && <p className="err">{formik.errors.email}</p>}
@@ -68,10 +73,10 @@ function LoginFormFields() {
   );
 }
 
-export default function LoginForm() {
+export default function LoginForm({ providers = [] }) {
   return (
     <GuestOnly>
-      <LoginFormFields />
+      <LoginFormFields providers={providers} />
     </GuestOnly>
   );
 }

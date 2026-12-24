@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useFormik } from 'formik';
 import { useState } from 'react';
 import { fieldErrors, registerSchema } from '@/lib/registerSchema';
@@ -10,8 +10,12 @@ import { useAuth } from './AuthProvider';
 import GuestOnly from './GuestOnly';
 import { LoaderInline } from './Loader';
 import PhotoField from './PhotoField';
+import SocialButtons from './SocialButtons';
+import { socialNotice } from '@/lib/social';
 
-function RegisterFormFields() {
+function RegisterFormFields({ providers }) {
+  const searchParams = useSearchParams();
+  const socialError = socialNotice(searchParams);
   const [formError, setFormError] = useState('');
   const { startSession } = useAuth();
   const router = useRouter();
@@ -61,6 +65,8 @@ function RegisterFormFields() {
 
   return (
     <AuthCard as="form" title="Create account" subtitle="Join PNC Padel to enter tournaments." onSubmit={formik.handleSubmit} noValidate>
+      {socialError && !formError ? <p className="err auth-social-err" role="alert">{socialError}</p> : null}
+      <SocialButtons providers={providers} from="signup" next={searchParams.get('next') || ''} />
       <label htmlFor="r1">Full name</label>
       <input id="r1" name="name" autoComplete="name" placeholder="Your full name" value={formik.values.name} onChange={formik.handleChange} onBlur={formik.handleBlur} aria-invalid={show('name') ? 'true' : 'false'} />
       {show('name') && <p className="err">{formik.errors.name}</p>}
@@ -93,10 +99,10 @@ function RegisterFormFields() {
   );
 }
 
-export default function RegisterForm() {
+export default function RegisterForm({ providers = [] }) {
   return (
     <GuestOnly>
-      <RegisterFormFields />
+      <RegisterFormFields providers={providers} />
     </GuestOnly>
   );
 }

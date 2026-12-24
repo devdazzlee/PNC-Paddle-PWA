@@ -1,5 +1,8 @@
+import { Suspense } from 'react';
 import AuthPage from '@/components/AuthPage';
 import RegisterForm from '@/components/RegisterForm';
+import { FormSkeleton } from '@/components/DashboardSkeleton';
+import { getSocialProviders } from '@/lib/socialServer';
 
 export const metadata = {
   title: 'Create account',
@@ -7,10 +10,16 @@ export const metadata = {
   alternates: { canonical: '/signup' },
 };
 
-export default function SignupPage() {
+// Rendered per request so the Google / Facebook buttons follow the backend's settings.
+export const dynamic = 'force-dynamic';
+
+export default async function SignupPage() {
+  const providers = await getSocialProviders();
   return (
     <AuthPage>
-      <RegisterForm />
+      <Suspense fallback={<FormSkeleton label="Opening sign up" />}>
+        <RegisterForm providers={providers} />
+      </Suspense>
     </AuthPage>
   );
 }
