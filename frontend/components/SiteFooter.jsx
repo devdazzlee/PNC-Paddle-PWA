@@ -11,6 +11,7 @@ const LINKS = [
   ['/about', 'About'],
   ['/install', 'Install app'],
   ['/privacy', 'Privacy'],
+  ['/terms', 'Terms'],
 ];
 
 export default function SiteFooter() {
